@@ -1,0 +1,189 @@
+# Table Booker: an example app that acts for people (docs/ACTION_APPS.md).
+#
+# It books a table at a pretend restaurant in Pippa's booking sandbox
+# (https://sandbox.getpippa.ai), cancels one, and lists restaurants in a town
+# or area the person names. Every booking waits for the person to press
+# Confirm on Pippa's card: the app only proposes it.
+#
+# To start your own app from it, copy this file and app.py to the top of the
+# repository, replacing the template's, and change the app id, the name and
+# the author name (CLAUDE.md, step 1).
+
+manifest_version: 1
+persistence: none
+
+# The example's own author name. Yours is the one you chose in step 1.
+app_author_name: "Example Apps"
+
+app:
+  id: hack.table_booker
+  name: Table Booker
+  version: 0.1.0
+  summary: >-
+    Finds a free table at a restaurant in Pippa's booking sandbox and books
+    it once you confirm, or lists the ones in a town or area you name.
+
+# An app that acts for people runs only on a person's own Pippa.
+agent_types:
+  - personal
+
+outcomes:
+  - id: tables.book
+    summary: Book a table at a restaurant for a day, a time and a number of people
+    example_phrases:
+      - book a table at
+      - reserve a table for
+      - get me a table for four at
+      - table for two at
+      - book dinner at
+      - find a free table at
+    inputs:
+      - name: restaurant
+        type: string
+        required: false
+        description: >-
+          The restaurant the message names, as written, such as "Luigi's" or
+          "the green room". An empty string if it names none.
+      - name: date
+        type: string
+        required: false
+        description: >-
+          The day of the booking as YYYY-MM-DD, worked out from the message
+          and today's date ("tomorrow", "next Friday"). An empty string if the
+          message gives no day; never guess one.
+      - name: time
+        type: string
+        required: false
+        description: >-
+          The time of the booking as HH:MM on the 24-hour clock ("7pm" is
+          19:00). An empty string if the message gives no time.
+      - name: party_size
+        type: integer
+        required: false
+        description: >-
+          How many people the table is for. Leave this out if the message
+          does not say; never guess.
+      - name: notes
+        type: string
+        required: false
+        description: >-
+          Anything the message asks the restaurant for, such as a high chair
+          or a quiet table. An empty string if there is nothing.
+    output:
+      - name: status
+        type: string
+        description: waiting_for_confirm, or unavailable when that time is taken.
+      - name: restaurant
+        type: string
+        description: The restaurant's name in the sandbox.
+      - name: free_times
+        type: array
+        item_type: string
+        required: false
+        description: Other free times that day, when the one asked for is taken.
+
+  - id: tables.cancel
+    summary: Cancel a restaurant booking made with Table Booker, by its reference
+    example_phrases:
+      - cancel my booking
+      - cancel the reservation
+      - call off my reservation
+      - i can't make my booking
+      - drop my reservation
+    inputs:
+      - name: reference
+        type: string
+        required: false
+        description: >-
+          The booking reference, such as LUI-8F3K2: three letters, a hyphen
+          and five letters or digits. An empty string if the message has none.
+    output:
+      - name: status
+        type: string
+        description: waiting_for_confirm.
+
+  - id: tables.near
+    summary: List restaurants in a town or area the person names, from Pippa's booking sandbox
+    example_phrases:
+      - restaurants near me
+      - where can i eat in brighton
+      - places to eat in soho
+      - restaurants in my area
+    inputs:
+      - name: city
+        type: string
+        required: false
+        description: >-
+          The town, city or area the message names, as written, such as
+          "Brighton" or "Soho". An empty string if it names none: the app then
+          asks. Never fill it in from anything but the message.
+    output:
+      - name: status
+        type: string
+        description: found, or none_found.
+      - name: restaurants
+        type: array
+        item_type: string
+        description: Each restaurant's name, area and cuisine.
+
+# ── Acting for people: all four blocks, or none ──────────────────────────────
+
+# The details it may ask for. `name` and `phone` come from the person's
+# sharing profile, with their OK. Your app never sees a person's details, and
+# they only ever leave Pippa inside a request the person confirmed on Pippa's
+# card: Pippa fills the references when the person confirms a booking or a
+# cancellation. A lookup carries none of them, so the town to search is an
+# input the person types (the `city` input above), not `location`. The other
+# three are what the person says in the message (inputs), listed so the store
+# page and the reviewer can see them.
+data_scopes:
+  - id: name
+    why: "The restaurant needs a name for the booking."
+  - id: phone
+    why: "The restaurant calls this number if your booking changes, and asks for it to cancel."
+  - id: party_size
+    why: "To book a table of the right size."
+  - id: date_time
+    why: "To book the table for the day and time you ask for."
+  - id: notes
+    why: "So the restaurant sees anything you ask for, such as a high chair."
+
+# Where it may send anything: exact host names, https only.
+destinations:
+  - host: sandbox.getpippa.ai
+    purpose: "Pippa's booking sandbox: pretend restaurants for testing."
+
+# What it can do. Each one is proposed by the app and confirmed by the person
+# on Pippa's card before anything is sent.
+actions:
+  - id: book_table
+    title: "Book a table"
+    description: "Books a table at the restaurant you chose, for the day, time and number of people on this card."
+    irreversible: true
+    destination: sandbox.getpippa.ai
+    method: POST
+    path: /v1/restaurants/{restaurant_id}/bookings
+    sends: [name, phone, party_size, date_time, notes]
+    idempotency: honoured
+    result:
+      reference: /booking/reference
+      details: [/booking/restaurant_name, /booking/date, /booking/time]
+  - id: cancel_booking
+    title: "Cancel a booking"
+    description: "Cancels the table booking with this reference. The restaurant checks it with your phone number."
+    irreversible: true
+    destination: sandbox.getpippa.ai
+    method: POST
+    path: /v1/bookings/{reference}/cancel
+    sends: [phone]
+    idempotency: honoured
+    result:
+      reference: /booking/reference
+      details: [/booking/status]
+
+privacy_note: >-
+  Table Booker sends your name and phone number to the restaurant's booking
+  system (Pippa's pretend booking sandbox), only when you confirm a booking or
+  a cancellation. To list restaurants it sends only the town or area you
+  type. It never sees your details itself and keeps nothing: Pippa holds
+  your details and shares them only with your OK.
